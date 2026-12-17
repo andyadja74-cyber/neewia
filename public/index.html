@@ -493,4 +493,29 @@ G.addEventListener('click',function(){tap('g')});D.addEventListener('click',func
 })();
 </script>
 
+<style id="leybotdy-liquid-glass-performance">
+/* Liquid Glass optimisé — couche visuelle légère, sans animation permanente */
+:root{--lg-line:rgba(255,255,255,.34);--lg-surface:linear-gradient(145deg,rgba(255,255,255,.19),rgba(255,255,255,.055) 55%,rgba(180,210,255,.09));--lg-inset:inset 0 1px 0 rgba(255,255,255,.52),inset 0 -1px 0 rgba(255,255,255,.08)}
+.verre,.v,.tabbar,.banniere,.navflot,.toast,.sess,.slot,.garanties li,.etape,.aide,.conseils,.t,.ligne,.envoi-admin,.seg,.mg,.vide,.pleine,.msg.err,.memo,.ctc,.appz,.codeBox,.bub,.code .big,.admin-recents,.admin-contact{background:var(--lg-surface)!important;border:1px solid var(--lg-line)!important;box-shadow:var(--lg-inset),0 8px 24px rgba(0,0,0,.24)!important}
+.verre,.v{position:relative;overflow:hidden;border-radius:30px!important}
+.verre:before,.v:before{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;background:linear-gradient(118deg,rgba(255,255,255,.18),transparent 28% 70%,rgba(255,255,255,.07))}
+.verre:after,.v:after{display:none!important}.verre>*,.v>*{position:relative;z-index:1}
+.tabbar,.banniere,.navflot,.toast{background:linear-gradient(145deg,rgba(255,255,255,.2),rgba(255,255,255,.07))!important}
+input,select,textarea{background:linear-gradient(180deg,rgba(255,255,255,.13),rgba(0,0,0,.16))!important;border:1px solid rgba(255,255,255,.3)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.2),inset 0 3px 8px rgba(0,0,0,.18)!important}
+button,.slot,.tabbar a,.admin-contact,.vox,.mb,.ret,.tousm{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+button:before{display:none!important}
+button:active,.slot:active,.tabbar a:active,.admin-contact:active,.vox:active{transform:scale(.975);filter:brightness(1.13)}
+button,.slot,.tabbar a,.admin-contact,.vox{transition:background-color .12s ease,border-color .12s ease,transform .12s ease}
+.ligne:hover,.mg:hover,.garanties li:hover{transform:none!important}
+@media(hover:hover) and (pointer:fine){.ligne:hover,.mg:hover,.garanties li:hover{border-color:rgba(255,255,255,.48)!important}}
+@media(max-width:700px){.fond i,.cristal,.etoile,#neige,.grain,.motif{display:none!important}.verre,.v,.tabbar,.banniere,.navflot,.toast{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}.verre:before,.v:before{opacity:.8}.ligne,.mg{animation:none!important}.tabbar{box-shadow:var(--lg-inset),0 8px 24px rgba(0,0,0,.3)!important}}
+html.lg-blur .verre,html.lg-blur .v,html.lg-blur .tabbar,html.lg-blur .banniere,html.lg-blur .navflot,html.lg-blur .toast{-webkit-backdrop-filter:blur(12px) saturate(135%)!important;backdrop-filter:blur(12px) saturate(135%)!important}
+html.lg-low *,html.lg-low *:before,html.lg-low *:after{animation:none!important;scroll-behavior:auto!important}
+html.lg-low .verre,html.lg-low .v,html.lg-low .tabbar,html.lg-low .banniere,html.lg-low .navflot,html.lg-low .toast{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+</style>
+<script id="leybotdy-liquid-glass-performance">
+(()=>{const root=document.documentElement,nav=navigator,memory=Number(nav.deviceMemory||0),cores=Number(nav.hardwareConcurrency||0),saveData=!!(nav.connection&&nav.connection.saveData),reduced=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);const capable=!saveData&&!reduced&&memory>=4&&cores>=6;const low=saveData||reduced||(memory>0&&memory<=3)||(cores>0&&cores<=4);if(capable)root.classList.add('lg-blur');if(low)root.classList.add('lg-low')})();
+</script>
 </body></html>
