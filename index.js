@@ -1074,14 +1074,27 @@ function vuDernier(remoteJid, cleMessage) {
 // WA_BROWSER=android active cette identité ; il faut alors refaire la connexion du compte (nouvelle session, compte non Business).
 function vuNavigateur(B) {
   const voulu = String(process.env.WA_BROWSER || 'web').trim().toLowerCase();
-  if (voulu === 'android') {
+  globalThis.__vuAndroidActif = false;
+  if (voulu === 'android' && globalThis.__vuAndroidAbandon) {
+    console.log("[VU] ↩️ Identité Android abandonnée après un échec de jumelage : identité « web » utilisée (retire WA_BROWSER pour ne plus voir ce message).");
+  } else if (voulu === 'android') {
     if (B && typeof B.android === 'function') {
+      globalThis.__vuAndroidActif = true;
       if (!globalThis.__vuNavLog) { globalThis.__vuNavLog = true; console.log('[VU] 📱 Identité WhatsApp : appareil Android (WA_BROWSER=android) — nécessaire pour recevoir les vues uniques.'); }
       return B.android('13');
     }
     console.error("[VU] ⚠️ WA_BROWSER=android demandé, mais cette version de Baileys n'a pas Browsers.android : identité « web » conservée.");
   }
   return B.ubuntu('Chrome');
+}
+// Garde-fou : si le jumelage échoue pendant qu'on utilise l'identité Android, on revient UNE FOIS à l'identité « web »
+// (le jumelage doit toujours rester possible). Renvoie true si le retour vient d'être décidé.
+function vuAbandonnerAndroid(raison) {
+  if (!globalThis.__vuAndroidActif || globalThis.__vuAndroidAbandon) return false;
+  globalThis.__vuAndroidAbandon = true;
+  globalThis.__vuAndroidActif = false;
+  console.error(`[VU] ↩️ Identité Android abandonnée (${raison}) : retour à l'identité « web » pour que le jumelage fonctionne. Les vues uniques ne seront alors pas reçues.`);
+  return true;
 }
 function vuExplicationVide() {
   return vuStats.vides
@@ -3615,6 +3628,11 @@ async function startBot() {
       }
 
       if (!dejaJumele) {
+        if (vuAbandonnerAndroid(`jumelage initial échoué, code ${statusCode ?? 'inconnu'}`)) {
+          attenteJumelageManuel = false;
+          programmerRedemarrage(3000, 'retour à l’identité web pour le jumelage');
+          return;
+        }
         attenteJumelageManuel = true;
         console.error('🟠 Le jumelage initial a échoué ou expiré. Aucun effacement de session et aucun nouveau code automatique pour éviter la boucle. Vérifie PHONE_NUMBER, puis redémarre le service Render et saisis le code rapidement.');
         return;
@@ -3640,6 +3658,13 @@ async function startBot() {
             console.log(`👉 CODE DE JUMELAGE : ${code}`);
             console.log('==================================\n');
           } catch (err) {
+            if (vuAbandonnerAndroid(`demande de code refusée : ${err?.message || err}`)) {
+              try { socketLocal.ev.removeAllListeners(); socketLocal.ws.close(); } catch (e) {}
+              if (sock === socketLocal) sock = null;
+              attenteJumelageManuel = false;
+              programmerRedemarrage(3000, 'retour à l’identité web pour le jumelage');
+              return;
+            }
             attenteJumelageManuel = true;
             console.error('❌ Demande de code échouée. Pas de nouvelle tentative automatique :', err?.message || err);
             console.error('🟠 Redémarre le service Render manuellement après avoir vérifié le numéro et la connexion.');
