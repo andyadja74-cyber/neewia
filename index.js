@@ -889,7 +889,7 @@ async function telechargerMedia(sock, media, type, cleMsg) {
 const VU_TTL_MS = 24 * 3600 * 1000;   // une vue unique est gardée au maximum 24 h
 const VU_PERSISTER = (process.env.VU_PERSIST || 'on').trim().toLowerCase() !== 'off';
 const vuAlias = new Map();            // id d'une copie envoyée par le bot → id de la vue unique d'origine
-const vuStats = { detectees: 0, capturees: 0, echecs: 0, dernierEchec: '' };
+const vuStats = { detectees: 0, capturees: 0, echecs: 0, dernierEchec: '', vides: 0, retenues: 0 };
 let vuDossierMemo = null;
 function vuDossier() {
   if (!vuDossierMemo) {
@@ -1068,8 +1068,28 @@ function vuDernier(remoteJid, cleMessage) {
   if (meilleur) return meilleur;
   return vuParId(vueUniqueCache['dernier:*']);
 }
+// Identité sous laquelle le bot se présente à WhatsApp.
+// Depuis novembre 2026, WhatsApp n'envoie plus le contenu des vues uniques aux appareils liés de type « web »
+// (le bot reçoit seulement une enveloppe vide). Seul un appareil de type « téléphone » (Android) les reçoit encore.
+// WA_BROWSER=android active cette identité ; il faut alors refaire la connexion du compte (nouvelle session, compte non Business).
+function vuNavigateur(B) {
+  const voulu = String(process.env.WA_BROWSER || 'web').trim().toLowerCase();
+  if (voulu === 'android') {
+    if (B && typeof B.android === 'function') {
+      if (!globalThis.__vuNavLog) { globalThis.__vuNavLog = true; console.log('[VU] 📱 Identité WhatsApp : appareil Android (WA_BROWSER=android) — nécessaire pour recevoir les vues uniques.'); }
+      return B.android('13');
+    }
+    console.error("[VU] ⚠️ WA_BROWSER=android demandé, mais cette version de Baileys n'a pas Browsers.android : identité « web » conservée.");
+  }
+  return B.ubuntu('Chrome');
+}
+function vuExplicationVide() {
+  return vuStats.vides
+    ? `\n⚠️ ${vuStats.vides} message(s) vide(s) reçu(s)${vuStats.retenues ? ` dont ${vuStats.retenues} marqué(s) « vue unique »` : ''} : WhatsApp n'a pas transmis le contenu. Depuis novembre 2026, il n'envoie plus les vues uniques aux appareils liés de type « web ». Solution connue : connecter ce compte avec l'identité Android (WA_BROWSER=android, nouvelle connexion).`
+    : '';
+}
 function vuResumeEtat() {
-  return `Depuis le démarrage : ${vuStats.detectees} détectée(s), ${vuStats.capturees} capturée(s), ${vuStats.echecs} échec(s)${vuStats.dernierEchec ? ` — dernier problème : ${vuStats.dernierEchec}` : ''}.`;
+  return `Depuis le démarrage : ${vuStats.detectees} détectée(s), ${vuStats.capturees} capturée(s), ${vuStats.echecs} échec(s)${vuStats.vides ? `, ${vuStats.vides} message(s) vide(s)` : ''}${vuStats.dernierEchec ? ` — dernier problème : ${vuStats.dernierEchec}` : ''}.`;
 }
 
 function lireTimestamp(t) {
@@ -1099,7 +1119,15 @@ async function envoyerMediaCache(sock, cible, cache, texte, options = {}) {
 async function traiterVueUnique(sock, msg, typeEvt = 'notify') {
   if (botEnPause || !msg) return;
   if (!msg.message) {
-    if (VU_DEBUG) console.log(`[VU-DEBUG] message sans contenu lisible de ${(msg.key && (msg.key.participant || msg.key.remoteJid)) || '?'}`);
+    if (msg.key && !msg.key.fromMe && typeEvt === 'notify') {
+      vuStats.vides++;
+      if (msg.key.isViewOnce) vuStats.retenues++;
+      const maintenant = Date.now();
+      if (maintenant - (globalThis.__logVueVide || 0) > 10000) {
+        globalThis.__logVueVide = maintenant;
+        console.log(`[VU] ⚠️ Message vide reçu de ${msg.key.participant || msg.key.remoteJid}${msg.key.isViewOnce ? ' (marqué vue unique)' : ''} : WhatsApp n'a pas transmis le contenu (les vues uniques ne sont plus envoyées aux appareils « web » depuis novembre 2026 — voir WA_BROWSER=android).`);
+      }
+    }
     return;
   }
   if (msg.key && msg.key.fromMe) return;
@@ -1205,7 +1233,7 @@ async function commandeVueUnique(sock, msg, remoteJid) {
     console.log(`[VU] .v demandé mais rien en mémoire (cité : ${citee ? 'oui' : 'non'}, gardées : ${vuOrdre.length}) — ${vuResumeEtat()}`);
     await repondre((citee
       ? "⚠️ Je n'ai pas intercepté ce média (il est arrivé avant que je le voie, ou il n'était plus récupérable)."
-      : "⚠️ Je n'ai aucune vue unique (photo, vidéo ou vocal) en mémoire.") + `\n${vuResumeEtat()}`);
+      : "⚠️ Je n'ai aucune vue unique (photo, vidéo ou vocal) en mémoire.") + `\n${vuResumeEtat()}${vuExplicationVide()}`);
     return;
   }
 
@@ -3481,7 +3509,7 @@ async function startBot() {
       getMessage: async (key) => messagesEnvoyes.get(key?.id)?.message || undefined,
       msgRetryCounterCache: (globalThis.__retryCache ||= (() => { const m = new Map(); return { get: k => m.get(k), set: (k, v) => { m.set(k, v); if (m.size > 2000) m.delete(m.keys().next().value); }, del: k => m.delete(k), flushAll: () => m.clear() }; })()),
       logger: pino({ level: 'silent' }),
-      browser: Browsers.ubuntu('Chrome'),
+      browser: vuNavigateur(Browsers),
       markOnlineOnConnect: false,
       connectTimeoutMs: 60000,
       defaultQueryTimeoutMs: 60000,
