@@ -1887,7 +1887,8 @@ const CATEGORIES_MENU = [
       { noms: ['.view'], exact: true, desc: 'Lire automatiquement tous les messages reçus (coches bleues)', owner: true },
       { noms: ['.hide'], exact: true, desc: 'Ne jamais lire les messages (aucune coche bleue)', owner: true },
       { noms: ['.private on', '.private off'], exact: true, aff: '.private', args: 'on | off', desc: "Verrouiller / déverrouiller le bot", owner: true },
-      { noms: ['.auto', '.auto on', '.auto off', '.auto mode', '.solo', '.solo mode'], exact: true, aff: '.auto', args: '| .solo', desc: "IA qui répond à ta place (.solo = muet)", owner: true }
+      { noms: ['.auto', '.auto on', '.auto off', '.auto mode', '.solo', '.solo mode'], exact: true, aff: '.auto', args: '| .solo', desc: "IA qui répond à ta place (.solo = muet)", owner: true },
+      { noms: ['.autotest'], exact: true, desc: "Vérifier que la clé Gemini et le modèle du mode auto répondent bien", owner: true }
     ]
   },
   {
@@ -2999,6 +3000,8 @@ const PHRASES_OCCUPE = [
   'Désolé je suis occupé là, je te réponds après 🙏',
   'Je suis pris pour le moment, je te rends la réponse plus tard'
 ];
+// 🔔 Transparence : envoyé UNE SEULE FOIS à la personne, juste après l'activation du mode auto pour elle.
+const MESSAGE_AVIS_IA = "ℹ️ Petit mot avant de continuer : il se peut qu'une IA me remplace de temps en temps pour te répondre, le temps que je sois disponible 🙂";
 
 function consignesAuto(nom) {
   const tz = process.env.BOT_TZ || 'Africa/Abidjan';
@@ -3058,13 +3061,28 @@ async function repondreIaAuto(sock, msg, jid, question) {
   const contents = [...conv.messages.map(m => ({ role: m.role, parts: [{ text: m.texte }] })), { role: 'user', parts: [{ text: question }] }];
   const res = await appelerGemini(contents, { modeleForce: GEMMA_MODELE, consignes: consignesAuto(msg.pushName), maxTokens: 90, reflexion: 0, sansRecherche: true, temperature: 0.8, compterQuotaJour: true });
 
-  if (res.erreurCle) { basculerSolo('clé API refusée'); return false; }
-  if (res.erreur === 'quota') { iaJour.n = IA_AUTO_LIMITE_JOUR; await direOccupe(sock, jid); basculerSolo('limite Gemma atteinte', jid); return false; }
+  if (res.erreurCle) {
+    await direAMoi(sock, '❌ Mode auto désactivé : la clé Gemini est refusée.');
+    basculerSolo('clé API refusée');
+    return false;
+  }
+  if (res.erreur === 'quota') {
+    // 📶 Requête bloquée par la limite Gemini/Gemma : on signale, le bot dit qu'il s'absente, puis on repasse en solo.
+    iaJour.n = IA_AUTO_LIMITE_JOUR;
+    await direOccupe(sock, jid);
+    await direAMoi(sock, "⚠️ Mode auto : limite de requêtes Gemini atteinte. Je repasse en mode solo avec cette personne (elle a reçu un message d'absence).");
+    basculerSolo('limite Gemma atteinte', jid);
+    return false;
+  }
   if (!res.texte) {
-    console.log(`[IA-AUTO] pas de réponse (${res.bloque ? 'bloqué' : (res.erreur || 'vide')} ${res.detail || ''}), silence.`);
-    if (!res.bloque && Date.now() - (globalThis.__alerteIaAuto || 0) > 300000) {
-      globalThis.__alerteIaAuto = Date.now();
-      await direAMoi(sock, `⚠️ Mode auto : Gemma n'a pas répondu${res.detail ? ' [' + res.detail + ']' : ''}. Cette personne n'a reçu aucune réponse.`);
+    console.log(`[IA-AUTO] pas de réponse (${res.bloque ? 'bloqué' : (res.erreur || 'vide')} ${res.detail || ''}), signalement.`);
+    if (!res.bloque) {
+      // On ne laisse pas la personne sans réponse : même phrase que pour une limite atteinte, mais sans couper le mode auto (erreur possiblement passagère).
+      await direOccupe(sock, jid);
+      if (Date.now() - (globalThis.__alerteIaAuto || 0) > 300000) {
+        globalThis.__alerteIaAuto = Date.now();
+        await direAMoi(sock, `⚠️ Mode auto : Gemma n'a pas répondu${res.detail ? ' [' + res.detail + ']' : ''}. J'ai dit à cette personne que tu étais occupé.`);
+      }
     }
     return true;
   }
@@ -3140,6 +3158,8 @@ async function activerModeAuto(sock, jid, alt) {
   let qui = '';
   try { const idp = await identitePersonne(sock, jid, null, alt); qui = `${idp.nom} (${idp.numero})`; } catch (e) { qui = 'cette personne'; }
   console.log('[IA-AUTO] ▶️ Mode auto activé pour une discussion.');
+  // 🔔 On prévient la personne elle-même, une seule fois, qu'une IA peut lui répondre.
+  try { await envoyerAvecDelai(sock, jid, { text: MESSAGE_AVIS_IA }, {}, 'texte'); } catch (e) { console.error('[IA-AUTO] ⚠️ Avis IA non envoyé :', e && e.message ? e.message : e); }
   await direAMoi(sock, `🤖 Mode auto ACTIVÉ avec ${qui}. Tape .solo dans cette discussion pour reprendre la main.`);
 }
 async function verifierCodeAuto(sock, cible, saisie, alt) {
@@ -3152,11 +3172,32 @@ async function verifierCodeAuto(sock, cible, saisie, alt) {
   await direAMoi(sock, '❌ Code incorrect. Demande refusée.');
   return true;
 }
+// 🧪 Test isolé : vérifie juste que la clé Gemini + le modèle Gemma répondent, sans passer par toute la mécanique .auto
+// (utile pour savoir si un échec vient de la connexion à Gemini ou du reste du mode auto).
+async function testerModeAuto(sock) {
+  if (!GEMINI_CLE) { await direAMoi(sock, '❌ Test .auto : clé Gemini manquante (variable GEMINI_API_KEY sur Render).'); return; }
+  await direAMoi(sock, `🧪 Test en cours avec ${GEMMA_MODELE}…`);
+  const debut = Date.now();
+  let res;
+  try {
+    res = await appelerGemini([{ role: 'user', parts: [{ text: 'Réponds uniquement par le mot ok.' }] }], { modeleForce: GEMMA_MODELE, maxTokens: 20, reflexion: 0, sansRecherche: true });
+  } catch (e) {
+    await direAMoi(sock, `❌ Test .auto : erreur inattendue (${e && e.message ? e.message : e}).`);
+    return;
+  }
+  const duree = ((Date.now() - debut) / 1000).toFixed(1);
+  if (res.erreurCle) return direAMoi(sock, '❌ Test .auto : clé Gemini refusée. Vérifie GEMINI_API_KEY sur Render (copiée en entier, sans espace).');
+  if (res.bloque) return direAMoi(sock, '⚠️ Test .auto : la réponse a été bloquée par les filtres de sécurité de Gemini (clé et modèle fonctionnent bien, par contre).');
+  if (res.erreur) return direAMoi(sock, `❌ Test .auto : échec après ${duree}s (${res.detail || res.erreur}). Le modèle *${GEMMA_MODELE}* n'a pas répondu — vérifie le nom du modèle (variable GEMMA_MODEL) ou réessaie dans une minute si c'est une histoire de quota.`);
+  await direAMoi(sock, `✅ Test .auto : connexion OK avec *${GEMMA_MODELE}* en ${duree}s.\nRéponse reçue : « ${(res.texte || '').slice(0, 100)} »`);
+}
+
 // Retourne true si le message a été traité ici.
 async function gererCommandeAuto(sock, msg, jid) {
   const t = texteBrutMsg(msg);
   if (!t) return false;
   const moi = jidDeMoi(sock);
+  if (/^\.autotest$/i.test(t)) { await testerModeAuto(sock); return true; }
   const mCmd = /^\.(auto|solo)(?:\s+(\S+))?$/i.exec(t);
   const attend = attenteCodeAuto && attenteCodeAuto.fin > Date.now() ? attenteCodeAuto : null;
   if (attenteCodeAuto && !attend) attenteCodeAuto = null;
