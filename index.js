@@ -3001,7 +3001,6 @@ const PHRASES_OCCUPE = [
   'Je suis pris pour le moment, je te rends la réponse plus tard'
 ];
 // 🔔 Transparence : envoyé UNE SEULE FOIS à la personne, juste après l'activation du mode auto pour elle.
-const MESSAGE_AVIS_IA = "ℹ️ Petit mot avant de continuer : il se peut qu'une IA me remplace de temps en temps pour te répondre, le temps que je sois disponible 🙂";
 
 function consignesAuto(nom) {
   const tz = process.env.BOT_TZ || 'Africa/Abidjan';
